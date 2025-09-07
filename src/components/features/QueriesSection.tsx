@@ -52,7 +52,7 @@ const QueriesSection = () => {
       time: new Date(),
     };
 
-    setMessages(prev => [...prev, userMessage]);
+    setMessages(prev => [...prev, { ...userMessage, suggestions: [] }]);
     setInputMessage('');
     setIsTyping(true);
 

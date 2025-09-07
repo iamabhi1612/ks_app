@@ -9,6 +9,8 @@ import HelpSupport from './components/HelpSupport';
 import ProfileDashboard from './components/ProfileDashboard';
 import Navigation from './components/Navigation';
 import FloatingChatbot from './components/FloatingChatbot';
+import EnhancedFarmerDashboard from './components/EnhancedFarmerDashboard';
+import AdminDashboard from './components/admin/AdminDashboard';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { ProfileProvider } from './contexts/ProfileContext';
 
@@ -33,6 +35,8 @@ function App() {
                     <Route path="/contact" element={<ContactPage />} />
                     <Route path="/help" element={<HelpSupport />} />
                     <Route path="/profile/:id" element={<ProfileDashboard />} />
+                    <Route path="/farmer/:farmerId" element={<EnhancedFarmerDashboard farmerId="farmer_1" />} />
+                    <Route path="/admin" element={<AdminDashboard isAdmin={true} />} />
                   </Routes>
                 </main>
                 <FloatingChatbot />
