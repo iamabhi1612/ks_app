@@ -76,6 +76,10 @@ export interface ActivityLog {
   confidence_score?: number;
   is_offline: boolean;
   synced_at?: Date;
+  // Stage-aware enhancements
+  crop_name?: string;
+  activity_date?: Date; // explicitly provided by farmer; defaults to timestamp
+  associated_crop_stage?: CropStage;
 }
 
 export type ActivityType = 
@@ -109,6 +113,19 @@ export interface ActivityMetadata {
     longitude: number;
   };
 }
+
+// Crop stage dictionary types
+export interface CropStageDefinition {
+  name: CropStage;
+  days_range: [number, number]; // inclusive range since sowing
+}
+
+export interface CropStageDictionaryEntry {
+  crop: string; // lowercased crop name key
+  stages: CropStageDefinition[];
+}
+
+export type CropStageDictionary = CropStageDictionaryEntry[];
 
 // Advisory system schema
 export interface Advisory {

@@ -10,7 +10,7 @@ import { useProfile } from '../../contexts/ProfileContext';
 
 const QueriesSection = () => {
   const { t, language } = useLanguage();
-  const { selectedProfile } = useProfile();
+  const { selectedProfile, currentFarmer, getCurrentCropStage } = useProfile() as any;
   const [messages, setMessages] = useState([
     {
       id: 1,
@@ -63,6 +63,17 @@ const QueriesSection = () => {
       
       if (lowerMessage.includes('weather') || lowerMessage.includes('കാലാവസ്ഥ')) {
         botMessage = predefinedResponses.weather;
+      } else if (lowerMessage.includes('stage') || lowerMessage.includes('ഘട്ടം')) {
+        const activeCrop = currentFarmer?.plots?.flatMap((p: any) => p.crops).find((c: any) => c.is_active);
+        if (activeCrop) {
+          const stage = getCurrentCropStage(activeCrop.name, new Date(activeCrop.planting_date));
+          const days = Math.floor((Date.now() - new Date(activeCrop.planting_date).getTime()) / (1000*60*60*24));
+          botMessage = language === 'ml'
+            ? `നിങ്ങളുടെ ${activeCrop.name} ഇപ്പോൾ ${stage || 'അജ്ഞാതം'} ഘട്ടത്തിലാണ് (${days} ദിവസം വിത്തുവിതച്ചിട്ട്).`
+            : `Your ${activeCrop.name} is currently in the ${stage || 'unknown'} stage (${days} days since sowing).`;
+        } else {
+          botMessage = language === 'ml' ? 'സജീവ വിള കണ്ടെത്താനായില്ല.' : 'No active crop found.';
+        }
       } else if (lowerMessage.includes('fertilizer') || lowerMessage.includes('വളം')) {
         botMessage = predefinedResponses.fertilizer;
       } else if (lowerMessage.includes('pest') || lowerMessage.includes('കീടം')) {

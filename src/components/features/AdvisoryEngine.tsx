@@ -36,7 +36,7 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
   farmerId,
   plotId
 }) => {
-  const { getAdvisories, currentFarmer, isOnline } = useProfile();
+  const { getAdvisories, currentFarmer, isOnline, getCurrentCropStage, activities } = useProfile() as any;
   const { t, language } = useLanguage();
   const [advisories, setAdvisories] = useState<Advisory[]>([]);
   const [weatherData, setWeatherData] = useState<WeatherData | null>(null);
@@ -44,6 +44,9 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [selectedAdvisory, setSelectedAdvisory] = useState<Advisory | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const activeCrop = currentFarmer?.plots?.flatMap((p: any) => p.crops).find((c: any) => c.is_active);
+  const currentStage = activeCrop && getCurrentCropStage(activeCrop.name, new Date(activeCrop.planting_date));
+  const daysSinceSowing = activeCrop ? Math.floor((Date.now() - new Date(activeCrop.planting_date).getTime()) / (1000 * 60 * 60 * 24)) : undefined;
 
   // Malayalam translations
   const translations = {
@@ -210,7 +213,73 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
           created_at: new Date()
         }
       ];
-      
+
+      // Stage-based generated advisories and reminders
+      if (activeCrop && currentStage) {
+        // Example: germination check ~ day 7-14
+        if (daysSinceSowing !== undefined && daysSinceSowing >= 7 && daysSinceSowing <= 16) {
+          mockAdvisories.push({
+            advisory_id: 'stage_germination_check',
+            farmer_id: farmerId,
+            plot_ids: [plotId || 'plot_1'],
+            crop: activeCrop.name,
+            advisory_text_ml: 'വിത്തുവിതച്ചിട്ട് 10 ദിവസം ആയി. മുളച്ചുവരുന്നോ എന്ന് പരിശോധിക്കുക.',
+            advisory_text_en: 'About 10 days since sowing. Check germination success.',
+            type: 'reminder',
+            priority: 'medium',
+            confidence_score: 0.9,
+            actions_suggested: ['Inspect germination rate', 'Re-sow patches if needed'],
+            valid_from: new Date(),
+            valid_until: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
+            source: 'crop_calendar',
+            is_delivered: false,
+            created_at: new Date()
+          });
+        }
+
+        // Flowering irrigation sensitivity nudge
+        if (currentStage === 'flowering') {
+          mockAdvisories.push({
+            advisory_id: 'stage_flowering_irrigation',
+            farmer_id: farmerId,
+            plot_ids: [plotId || 'plot_1'],
+            crop: activeCrop.name,
+            advisory_text_ml: 'പുഷ്പിക്കുന്ന ഘട്ടം: വെള്ളക്കുറവിനോട് കൂടുതൽ സെൻസിറ്റീവ്. ഇറി‍ഗേഷൻ ശ്രദ്ധിക്കുക.',
+            advisory_text_en: 'Flowering stage: crop is sensitive to water stress. Ensure adequate irrigation.',
+            type: 'nudge',
+            priority: 'high',
+            confidence_score: 0.8,
+            actions_suggested: ['Irrigate in the morning/evening', 'Avoid water stress'],
+            valid_from: new Date(),
+            valid_until: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+            source: 'crop_calendar',
+            is_delivered: false,
+            created_at: new Date()
+          });
+        }
+
+        // Vegetative top dressing example around day 45 for paddy
+        if (activeCrop.name.toLowerCase() === 'paddy' && daysSinceSowing !== undefined && daysSinceSowing >= 40 && daysSinceSowing <= 50) {
+          mockAdvisories.push({
+            advisory_id: 'stage_paddy_top_dress',
+            farmer_id: farmerId,
+            plot_ids: [plotId || 'plot_1'],
+            crop: 'paddy',
+            advisory_text_ml: 'വളർച്ചാ ഘട്ടം ~45 ദിവസം: യൂറിയ ടോപ്പ് ഡ്രസ്സിംഗ് ശുപാർശ ചെയ്യുന്നു.',
+            advisory_text_en: 'Vegetative ~45 days: Top dressing with urea is recommended.',
+            type: 'reminder',
+            priority: 'high',
+            confidence_score: 0.85,
+            actions_suggested: ['Apply urea as per recommendation', 'Irrigate lightly after application'],
+            valid_from: new Date(),
+            valid_until: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            source: 'crop_calendar',
+            is_delivered: false,
+            created_at: new Date()
+          });
+        }
+      }
+
       setAdvisories(mockAdvisories);
     } catch (error) {
       console.error('Error loading advisories:', error);

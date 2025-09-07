@@ -41,7 +41,7 @@ const ActivityLogger: React.FC<ActivityLoggerProps> = ({
   plotId,
   onActivityLogged
 }) => {
-  const { logActivity, isOnline } = useProfile();
+  const { logActivity, isOnline, getCurrentCropStage, currentFarmer } = useProfile();
   const { t, language } = useLanguage();
   const [isRecording, setIsRecording] = useState(false);
   const [transcribedText, setTranscribedText] = useState('');
@@ -50,6 +50,13 @@ const ActivityLogger: React.FC<ActivityLoggerProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activityDate, setActivityDate] = useState<string>(() => {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  });
 
   // Form state
   const [formData, setFormData] = useState({
@@ -195,6 +202,10 @@ const ActivityLogger: React.FC<ActivityLoggerProps> = ({
         severity: formData.severity as 'low' | 'medium' | 'high'
       };
 
+      const activeCrop = currentFarmer?.plots?.flatMap(p => p.crops).find(c => c.is_active);
+      const referenceDate = new Date(activityDate);
+      const associatedStage = activeCrop ? getCurrentCropStage(activeCrop.name, new Date(activeCrop.planting_date), referenceDate) : undefined;
+
       await logActivity({
         farmer_id: farmerId,
         plot_id: plotId,
@@ -204,7 +215,10 @@ const ActivityLogger: React.FC<ActivityLoggerProps> = ({
         media_urls: [],
         metadata,
         confidence_score: confidence,
-        is_offline: !isOnline
+        is_offline: !isOnline,
+        activity_date: referenceDate,
+        crop_name: activeCrop?.name,
+        associated_crop_stage: associatedStage
       });
 
       setShowSuccess(true);
@@ -226,6 +240,13 @@ const ActivityLogger: React.FC<ActivityLoggerProps> = ({
       });
       setTranscribedText('');
       setConfidence(0);
+      setActivityDate(() => {
+        const d = new Date();
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        return `${yyyy}-${mm}-${dd}`;
+      });
 
       onActivityLogged?.(`activity_${Date.now()}`);
 
@@ -314,6 +335,16 @@ const ActivityLogger: React.FC<ActivityLoggerProps> = ({
           <Card>
             <CardContent className="p-6">
               <div className="space-y-4">
+                <div>
+                  <Label htmlFor="activityDate">Date</Label>
+                  <Input
+                    id="activityDate"
+                    type="date"
+                    value={activityDate}
+                    onChange={(e) => setActivityDate(e.target.value)}
+                    className="mt-2"
+                  />
+                </div>
                 <div>
                   <Label htmlFor="eventType">{t_activity.eventType}</Label>
                   <Select onValueChange={(value) => handleInputChange('eventType', value)}>

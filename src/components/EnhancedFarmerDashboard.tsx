@@ -48,7 +48,8 @@ const EnhancedFarmerDashboard: React.FC<EnhancedFarmerDashboardProps> = ({
     advisories, 
     isOnline, 
     pendingSyncCount,
-    syncOfflineData
+    syncOfflineData,
+    getCurrentCropStage
   } = useProfile();
   const { language } = useLanguage();
   const [activeTab, setActiveTab] = useState('overview');
@@ -182,6 +183,11 @@ const EnhancedFarmerDashboard: React.FC<EnhancedFarmerDashboardProps> = ({
   };
 
   const t_dash = translations[language];
+
+  // Active crop and stage calculations
+  const activeCrop = currentFarmer?.plots?.flatMap(p => p.crops).find(c => c.is_active);
+  const currentStage = activeCrop && getCurrentCropStage(activeCrop.name, new Date(activeCrop.planting_date));
+  const daysSinceSowing = activeCrop ? Math.floor((Date.now() - new Date(activeCrop.planting_date).getTime()) / (1000 * 60 * 60 * 24)) : undefined;
 
   useEffect(() => {
     loadDashboardData();
@@ -413,6 +419,24 @@ const EnhancedFarmerDashboard: React.FC<EnhancedFarmerDashboardProps> = ({
                       </p>
                     </div>
                     <Wheat className="w-8 h-8 text-yellow-600" />
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Current Crop Stage */}
+              <Card className="bg-gradient-to-br from-purple-50 to-purple-100 border-purple-200">
+                <CardContent className="p-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium text-purple-600">{activeCrop ? (language === 'ml' ? 'നിലവിലെ വിള ഘട്ടം' : 'Current Crop Stage') : (language === 'ml' ? 'സജീവ വിള ഇല്ല' : 'No Active Crop')}</p>
+                      <p className="text-2xl font-bold text-purple-800">
+                        {activeCrop && currentStage ? `${activeCrop.name}: ${currentStage}` : '-'}
+                      </p>
+                      {activeCrop && daysSinceSowing !== undefined && (
+                        <p className="text-xs text-gray-600 mt-1">{daysSinceSowing} {language === 'ml' ? 'ദിവസങ്ങൾ വിത്തുവിതച്ചിട്ട്' : 'days since sowing'}</p>
+                      )}
+                    </div>
+                    <CheckCircle className="w-8 h-8 text-purple-600" />
                   </div>
                 </CardContent>
               </Card>

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { FarmerProfile, ActivityLog, Advisory, OfflineSync, ConsentFlags } from '../types/farmer';
+import { FarmerProfile, ActivityLog, Advisory, OfflineSync, ConsentFlags, CropStage, CropStageDictionary, CropStageDefinition } from '../types/farmer';
 
 // Legacy interface for backward compatibility
 interface LegacyProfile {
@@ -42,6 +42,8 @@ interface ProfileContextType {
   // Offline capabilities
   isOnline: boolean;
   pendingSyncCount: number;
+  // Stage helpers
+  getCurrentCropStage: (cropName: string, sowingDate: Date, referenceDate?: Date) => CropStage | undefined;
 }
 
 const ProfileContext = createContext<ProfileContextType | undefined>(undefined);
@@ -59,6 +61,40 @@ export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [offlineSync, setOfflineSync] = useState<OfflineSync | null>(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+
+  // Minimal built-in stage dictionary (can later be loaded/edited via admin)
+  const [stageDictionary] = useState<CropStageDictionary>([
+    {
+      crop: 'paddy',
+      stages: [
+        { name: 'sowing', days_range: [0, 7] },
+        { name: 'germination', days_range: [8, 15] },
+        { name: 'vegetative', days_range: [16, 45] },
+        { name: 'flowering', days_range: [46, 70] },
+        { name: 'fruiting', days_range: [71, 100] },
+        { name: 'harvest', days_range: [101, 130] },
+      ]
+    },
+    {
+      crop: 'brinjal',
+      stages: [
+        { name: 'sowing', days_range: [0, 7] },
+        { name: 'germination', days_range: [8, 15] },
+        { name: 'vegetative', days_range: [16, 35] },
+        { name: 'flowering', days_range: [36, 55] },
+        { name: 'fruiting', days_range: [56, 90] },
+        { name: 'harvest', days_range: [91, 120] },
+      ]
+    }
+  ]);
+
+  const resolveStage = useCallback((cropName: string, sowingDate: Date, referenceDate: Date = new Date()): CropStage | undefined => {
+    const entry = stageDictionary.find(e => e.crop.toLowerCase() === cropName.toLowerCase());
+    if (!entry) return undefined;
+    const daysSinceSowing = Math.floor((referenceDate.getTime() - new Date(sowingDate).getTime()) / (1000 * 60 * 60 * 24));
+    const match = entry.stages.find((s: CropStageDefinition) => daysSinceSowing >= s.days_range[0] && daysSinceSowing <= s.days_range[1]);
+    return match?.name;
+  }, [stageDictionary]);
 
   // Monitor online/offline status
   useEffect(() => {
@@ -211,6 +247,22 @@ export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ child
       is_offline: !isOnline
     };
 
+    // Auto-tag with crop stage if crop and sowing date are known
+    try {
+      const referenceDate = activity.activity_date ? new Date(activity.activity_date) : activity.timestamp;
+      // Try to infer crop name from metadata or current farmer active crop
+      const cropName = activity.crop_name || currentFarmer?.plots?.flatMap(p => p.crops).find(c => c.is_active)?.name;
+      const sowingDate = currentFarmer?.plots?.flatMap(p => p.crops).find(c => c.is_active && c.name.toLowerCase() === (cropName || '').toLowerCase())?.planting_date;
+      if (cropName && sowingDate) {
+        const stage = resolveStage(cropName, new Date(sowingDate), referenceDate);
+        if (stage) {
+          activity.associated_crop_stage = stage;
+        }
+      }
+    } catch (_) {
+      // fail-safe: ignore stage tagging errors
+    }
+
     setActivities(prev => [...prev, activity]);
     saveToStorage('krishi_sakhi_activities', [...activities, activity]);
     
@@ -279,7 +331,8 @@ export const ProfileProvider: React.FC<{ children: React.ReactNode }> = ({ child
       syncOfflineData,
       setConsent,
       isOnline,
-      pendingSyncCount
+      pendingSyncCount,
+      getCurrentCropStage: (cropName: string, sowingDate: Date, referenceDate?: Date) => resolveStage(cropName, sowingDate, referenceDate)
     }}>
       {children}
     </ProfileContext.Provider>
