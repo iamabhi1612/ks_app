@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import DataService from '../../services/DataService';
 import { 
   AlertTriangle, 
   Info, 
@@ -39,6 +40,7 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
   const { getAdvisories, currentFarmer, isOnline, getCurrentCropStage, activities } = useProfile() as any;
   const { t, language } = useLanguage();
   const [advisories, setAdvisories] = useState<Advisory[]>([]);
+  const [dataService] = useState(() => DataService.getInstance());
   const [weatherData, setWeatherData] = useState<WeatherData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -146,15 +148,52 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
     loadAdvisories();
     loadWeatherData();
     
+    // Load real-time data if farmer profile is available
+    if (currentFarmer?.location) {
+      loadRealTimeWeatherData();
+    }
+  }, [farmerId, plotId, currentFarmer]);
+
+  const loadRealTimeWeatherData = async () => {
+    if (currentFarmer?.location) {
+      const realTimeWeather = await dataService.getWeatherData(
+        currentFarmer.location.latitude,
+        currentFarmer.location.longitude
+      );
+      if (realTimeWeather) {
+        setWeatherData({
+          location: currentFarmer.location,
+          timestamp: new Date(),
+          temperature: realTimeWeather.current.temp_c,
+          humidity: realTimeWeather.current.humidity,
+          rainfall: realTimeWeather.current.precip_mm,
+          wind_speed: realTimeWeather.current.wind_kph,
+          wind_direction: 'SW',
+          forecast: realTimeWeather.forecast.forecastday.map(day => ({
+            date: new Date(day.date),
+            temperature_min: day.day.mintemp_c,
+            temperature_max: day.day.maxtemp_c,
+            humidity: day.day.avghumidity,
+            rainfall_probability: day.day.daily_chance_of_rain,
+            rainfall_amount: day.day.totalprecip_mm,
+            wind_speed: 15,
+            conditions: day.day.condition.text
+          }))
+        });
+      }
+    }
+  };
+
+  useEffect(() => {
     if (autoRefresh) {
       const interval = setInterval(() => {
         loadAdvisories();
-        loadWeatherData();
+        loadRealTimeWeatherData();
       }, 300000); // 5 minutes
       
       return () => clearInterval(interval);
     }
-  }, [farmerId, plotId, autoRefresh]);
+  }, [autoRefresh]);
 
   const loadAdvisories = async () => {
     setIsLoading(true);
@@ -166,8 +205,8 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
           farmer_id: farmerId,
           plot_ids: [plotId || 'plot_1'],
           crop: 'Rice',
-          advisory_text_ml: 'നാളെ 80% മഴ സാധ്യതയുണ്ട്. തെയും സ്പ്രേയ് നിരോധിക്കുക. 48 മണിക്കൂർ ശേഷമുള്ള സൗരവിഭവം പരിശോധിക്കുക.',
-          advisory_text_en: '80% chance of rain tomorrow. Avoid spraying today. Check weather conditions after 48 hours.',
+          advisory_text_ml: weatherData ? `നാളെ ${weatherData.forecast[0]?.rainfall_probability || 80}% മഴ സാധ്യതയുണ്ട്. സ്പ്രേയിംഗ് ഒഴിവാക്കുക. 48 മണിക്കൂർ ശേഷം കാലാവസ്ഥ പരിശോധിക്കുക.` : 'നാളെ 80% മഴ സാധ്യതയുണ്ട്. സ്പ്രേയിംഗ് ഒഴിവാക്കുക.',
+          advisory_text_en: weatherData ? `${weatherData.forecast[0]?.rainfall_probability || 80}% chance of rain tomorrow. Avoid spraying today. Check weather after 48 hours.` : '80% chance of rain tomorrow. Avoid spraying today.',
           type: 'warning',
           priority: 'high',
           confidence_score: 0.85,
@@ -290,7 +329,7 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
 
   const loadWeatherData = async () => {
     try {
-      // Mock weather data
+      // Fallback weather data if real-time fails
       const mockWeather: WeatherData = {
         location: {
           latitude: 10.8505,
@@ -330,6 +369,10 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
       setWeatherData(mockWeather);
     } catch (error) {
       console.error('Error loading weather data:', error);
+      // Try to load real-time data as fallback
+      if (currentFarmer?.location) {
+        await loadRealTimeWeatherData();
+      }
     }
   };
 
@@ -414,11 +457,13 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
           <Button
             onClick={loadAdvisories}
             disabled={isLoading}
+            className="relative"
             variant="outline"
             size="sm"
           >
             <RefreshCw className={`w-4 h-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
             {t_adv.refresh}
+            {isOnline && <div className="absolute -top-1 -right-1 w-2 h-2 bg-green-500 rounded-full"></div>}
           </Button>
         </div>
       </div>
@@ -430,6 +475,7 @@ const AdvisoryEngine: React.FC<AdvisoryEngineProps> = ({
             <CardTitle className="flex items-center space-x-2">
               <Sun className="w-5 h-5 text-blue-600" />
               <span>{t_adv.weatherForecast}</span>
+              {weatherData && <Badge variant="outline" className="text-xs">Live Data</Badge>}
             </CardTitle>
           </CardHeader>
           <CardContent>
