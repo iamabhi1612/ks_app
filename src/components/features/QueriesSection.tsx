@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Send, Mic, MicOff, Bot, User, Image, Paperclip, Smile } from 'lucide-react';
+import { Send, Mic, MicOff, Bot, User, Image, Paperclip, Smile, Wifi, WifiOff, Database, Clock } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useProfile } from '../../contexts/ProfileContext';
+import ChatbotService, { ChatQuery, ChatResponse } from '../../services/ChatbotService';
+import DataService from '../../services/DataService';
 
 const QueriesSection = () => {
   const { t, language } = useLanguage();
-  const { selectedProfile, currentFarmer, getCurrentCropStage } = useProfile() as any;
+  const { selectedProfile, currentFarmer, getCurrentCropStage, isOnline } = useProfile() as any;
   const [messages, setMessages] = useState([
     {
       id: 1,
@@ -19,12 +22,19 @@ const QueriesSection = () => {
         ? 'നമസ്കാരം! ഞാൻ നിങ്ങളുടെ കൃഷി സഖി AI അസിസ്റ്റന്റ് ആണ്. ഇന്ന് നിങ്ങളുടെ കൃഷിയിൽ എങ്ങനെ സഹായിക്കാം?'
         : 'Hello! I\'m your Krishi Sakhi AI assistant. How can I help you with your farming today?',
       time: new Date(),
+      data_sources: [],
+      has_real_time_data: false,
+      confidence: 1.0,
+      actions: [],
       suggestions: ['Weather forecast', 'Crop diseases', 'Fertilizer advice', 'Market prices'],
     },
   ]);
   const [inputMessage, setInputMessage] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
+  const [chatbotService] = useState(() => ChatbotService.getInstance());
+  const [dataService] = useState(() => DataService.getInstance());
+  const [lastDataUpdate, setLastDataUpdate] = useState<Date | null>(null);
 
   const predefinedResponses = {
     'weather': language === 'ml' 
@@ -41,7 +51,7 @@ const QueriesSection = () => {
       : 'Current market prices are favorable. Consider harvesting mature crops. Rice: ₹2,800/quintal, Vegetables: 15-20% above average.',
   };
 
-  const handleSendMessage = (message?: string) => {
+  const handleSendMessage = async (message?: string) => {
     const messageText = message || inputMessage;
     if (!messageText.trim()) return;
 
@@ -50,13 +60,48 @@ const QueriesSection = () => {
       type: 'user',
       message: messageText,
       time: new Date(),
+      data_sources: [],
+      has_real_time_data: false,
+      confidence: 1.0,
+      actions: [],
+      suggestions: []
     };
 
     setMessages(prev => [...prev, { ...userMessage, suggestions: [] }]);
     setInputMessage('');
     setIsTyping(true);
 
-    // Simulate AI response
+    try {
+      // Use real-time grounded chatbot service
+      const query: ChatQuery = {
+        text: messageText,
+        language: language,
+        farmer_profile: currentFarmer
+      };
+
+      const response: ChatResponse = await chatbotService.processQuery(query);
+      setLastDataUpdate(new Date());
+
+      const botMessage = {
+        id: Date.now() + 1,
+        type: 'bot',
+        message: language === 'ml' ? response.response_ml : response.response_en,
+        time: new Date(),
+        data_sources: response.data_sources,
+        has_real_time_data: response.has_real_time_data,
+        confidence: response.confidence,
+        actions: response.actions,
+        fallback_reason: response.fallback_reason,
+        suggestions: response.has_real_time_data ? 
+          ['More details', 'Related advice', 'Update me'] : 
+          ['Try again', 'Ask differently', 'Contact expert']
+      };
+
+      setMessages(prev => [...prev, botMessage]);
+      setIsTyping(false);
+    } catch (error) {
+      console.error('Chatbot error:', error);
+      // Fallback to old logic
     setTimeout(() => {
       let botMessage = '';
       const lowerMessage = messageText.toLowerCase();
@@ -91,6 +136,11 @@ const QueriesSection = () => {
         type: 'bot',
         message: botMessage,
         time: new Date(),
+        data_sources: ['Fallback System'],
+        has_real_time_data: false,
+        confidence: 0.5,
+        actions: ['Check manually', 'Contact expert'],
+        fallback_reason: 'Using fallback response',
         suggestions: lowerMessage.includes('weather') ? ['Irrigation schedule', 'Crop protection', 'Drainage tips'] : 
                     lowerMessage.includes('fertilizer') ? ['Application timing', 'Organic options', 'Soil testing'] :
                     ['Weather update', 'Pest control', 'Market prices'],
@@ -98,6 +148,7 @@ const QueriesSection = () => {
       setMessages(prev => [...prev, botResponse]);
       setIsTyping(false);
     }, 1500);
+    }
   };
 
   const toggleVoiceInput = () => {
@@ -120,7 +171,34 @@ const QueriesSection = () => {
           {selectedProfile && (
             <Badge className="bg-green-100 text-green-700">Profile: {selectedProfile.name}</Badge>
           )}
+          <div className="flex items-center space-x-2">
+            {isOnline ? (
+              <div className="flex items-center space-x-1 text-green-600">
+                <Wifi className="w-4 h-4" />
+                <span className="text-sm">Live Data</span>
+              </div>
+            ) : (
+              <div className="flex items-center space-x-1 text-red-600">
+                <WifiOff className="w-4 h-4" />
+                <span className="text-sm">Offline</span>
+              </div>
+          )}
+          </div>
         </div>
+
+        {/* Data Status Alert */}
+        {lastDataUpdate && (
+          <Alert className="mb-4 bg-blue-50 border-blue-200">
+            <Database className="h-4 w-4" />
+            <AlertDescription className="flex items-center justify-between">
+              <span>Last updated: {lastDataUpdate.toLocaleTimeString()}</span>
+              <Badge variant="outline" className="text-xs">
+                <Clock className="w-3 h-3 mr-1" />
+                Real-time data
+              </Badge>
+            </AlertDescription>
+          </Alert>
+        )}
 
         <Card className="h-[500px] flex flex-col shadow-lg border-0">
           <CardHeader>
@@ -160,9 +238,45 @@ const QueriesSection = () => {
                       <div className={`px-4 py-2 rounded-2xl ${
                         message.type === 'user'
                           ? 'bg-blue-500 text-white'
-                          : 'bg-white text-gray-800 shadow-sm'
+                          : `bg-white text-gray-800 shadow-sm ${!message.has_real_time_data && message.type === 'bot' ? 'border-l-4 border-yellow-400' : message.has_real_time_data ? 'border-l-4 border-green-400' : ''}`
                       }`}>
                         <p className="text-sm">{message.message}</p>
+                        
+                        {/* Data source indicators for bot messages */}
+                        {message.type === 'bot' && (
+                          <div className="mt-2 space-y-1">
+                            {message.data_sources && message.data_sources.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {message.data_sources.map((source, idx) => (
+                                  <Badge key={idx} variant="outline" className="text-xs">
+                                    <Database className="w-2 h-2 mr-1" />
+                                    {source}
+                                  </Badge>
+                                ))}
+                              </div>
+                            )}
+                            
+                            {message.confidence !== undefined && (
+                              <div className="flex items-center space-x-2">
+                                <span className="text-xs text-gray-500">
+                                  Confidence: {Math.round(message.confidence * 100)}%
+                                </span>
+                                {message.has_real_time_data && (
+                                  <Badge className="text-xs bg-green-100 text-green-700">
+                                    <Wifi className="w-2 h-2 mr-1" />
+                                    Live
+                                  </Badge>
+                                )}
+                                {message.fallback_reason && (
+                                  <Badge variant="outline" className="text-xs text-yellow-600">
+                                    {message.fallback_reason}
+                                  </Badge>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        
                         <p className={`text-xs mt-1 ${
                           message.type === 'user' ? 'text-blue-100' : 'text-gray-500'
                         }`}>
@@ -171,6 +285,28 @@ const QueriesSection = () => {
                       </div>
                     </div>
                   </motion.div>
+                  
+                  {/* Action buttons for bot responses */}
+                  {message.type === 'bot' && message.actions && message.actions.length > 0 && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.2 }}
+                      className="flex flex-wrap gap-2 mt-2 ml-10"
+                    >
+                      {message.actions.slice(0, 3).map((action, index) => (
+                        <Button
+                          key={index}
+                          size="sm"
+                          variant="outline"
+                          className="text-xs rounded-full border-blue-200 text-blue-600 hover:bg-blue-50"
+                          onClick={() => handleSendMessage(action)}
+                        >
+                          {action}
+                        </Button>
+                      ))}
+                    </motion.div>
+                  )}
                   
                   {/* Suggestions */}
                   {message.type === 'bot' && message.suggestions && (
@@ -238,7 +374,7 @@ const QueriesSection = () => {
                 <Input
                   value={inputMessage}
                   onChange={(e) => setInputMessage(e.target.value)}
-                  placeholder={t('chatbot.placeholder')}
+                  placeholder={language === 'ml' ? 'കൃഷിയെ കുറിച്ച് എന്തും ചോദിക്കൂ...' : 'Ask me anything about farming...'}
                   onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
                   className="pr-12 rounded-xl"
                   disabled={isTyping}
@@ -264,13 +400,26 @@ const QueriesSection = () => {
               <Button
                 onClick={() => handleSendMessage()}
                 disabled={!inputMessage.trim() || isTyping}
-                className="bg-green-500 hover:bg-green-600 p-3 rounded-xl"
+                className={`p-3 rounded-xl ${isOnline ? 'bg-green-500 hover:bg-green-600' : 'bg-gray-400'}`}
               >
                 <Send className="w-4 h-4" />
               </Button>
             </div>
           </CardContent>
         </Card>
+        
+        {/* Real-time Data Status */}
+        <div className="mt-4 text-center">
+          <div className="flex items-center justify-center space-x-4 text-sm text-gray-600">
+            <div className="flex items-center space-x-1">
+              <div className={`w-2 h-2 rounded-full ${isOnline ? 'bg-green-500' : 'bg-red-500'}`}></div>
+              <span>{isOnline ? 'Connected to live data sources' : 'Using cached data'}</span>
+            </div>
+            {lastDataUpdate && (
+              <span>Last update: {lastDataUpdate.toLocaleTimeString()}</span>
+            )}
+          </div>
+        </div>
       </motion.div>
     </div>
   );
